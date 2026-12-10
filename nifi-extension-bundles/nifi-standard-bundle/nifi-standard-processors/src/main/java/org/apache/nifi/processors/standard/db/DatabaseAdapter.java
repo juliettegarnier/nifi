@@ -185,6 +185,16 @@ public interface DatabaseAdapter {
         return JDBCType.valueOf(sqlType).getName();
     }
 
+    /**
+     * Get the element type name for an array column, as required by {@link java.sql.Connection#createArrayOf(String, Object[])}
+     *
+     * @param columnTypeName Database-specific column type name from DatabaseMetaData TYPE_NAME
+     * @return Element type name or empty when array creation is not supported
+     */
+    default Optional<String> getArrayElementTypeName(final String columnTypeName) {
+        return Optional.empty();
+    }
+
     default String generateTableName(final String catalog, final String schemaName, final String tableName, final TableSchema tableSchema) {
         final StringBuilder tableNameBuilder = new StringBuilder();
         if (catalog != null) {

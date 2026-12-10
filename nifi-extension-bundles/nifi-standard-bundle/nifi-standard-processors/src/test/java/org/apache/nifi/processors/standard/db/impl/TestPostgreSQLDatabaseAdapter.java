@@ -58,6 +58,36 @@ public class TestPostgreSQLDatabaseAdapter {
     }
 
     @Test
+    public void testGetArrayElementTypeNameInteger() {
+        assertEquals(Optional.of("int4"), testSubject.getArrayElementTypeName("_int4"));
+    }
+
+    @Test
+    public void testGetArrayElementTypeNameText() {
+        assertEquals(Optional.of("text"), testSubject.getArrayElementTypeName("_text"));
+    }
+
+    @Test
+    public void testGetArrayElementTypeNameElementWithUnderscorePrefix() {
+        assertEquals(Optional.of("_custom"), testSubject.getArrayElementTypeName("__custom"));
+    }
+
+    @Test
+    public void testGetArrayElementTypeNameNotArray() {
+        assertEquals(Optional.empty(), testSubject.getArrayElementTypeName("int4"));
+    }
+
+    @Test
+    public void testGetArrayElementTypeNamePrefixOnly() {
+        assertEquals(Optional.empty(), testSubject.getArrayElementTypeName("_"));
+    }
+
+    @Test
+    public void testGetArrayElementTypeNameNull() {
+        assertEquals(Optional.empty(), testSubject.getArrayElementTypeName(null));
+    }
+
+    @Test
     public void testGetUpsertStatementWithNullTableName() {
         testGetUpsertStatement(null, Arrays.asList("notEmpty"), Arrays.asList("notEmpty"), new IllegalArgumentException("Table name cannot be null or blank"));
     }

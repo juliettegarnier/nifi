@@ -39,6 +39,9 @@ import static java.sql.Types.SQLXML;
 import static java.sql.Types.VARCHAR;
 
 public class PostgreSQLDatabaseAdapter extends GenericDatabaseAdapter {
+
+    private static final String ARRAY_TYPE_PREFIX = "_";
+
     @Override
     public String getName() {
         return "PostgreSQL";
@@ -178,5 +181,13 @@ public class PostgreSQLDatabaseAdapter extends GenericDatabaseAdapter {
             case CHAR, LONGNVARCHAR, LONGVARCHAR, NCHAR, NVARCHAR, VARCHAR, CLOB, NCLOB, OTHER, SQLXML -> "TEXT";
             default -> JDBCType.valueOf(sqlType).getName();
         };
+    }
+
+    @Override
+    public Optional<String> getArrayElementTypeName(final String columnTypeName) {
+        if (columnTypeName == null || columnTypeName.length() <= ARRAY_TYPE_PREFIX.length() || !columnTypeName.startsWith(ARRAY_TYPE_PREFIX)) {
+            return Optional.empty();
+        }
+        return Optional.of(columnTypeName.substring(ARRAY_TYPE_PREFIX.length()));
     }
 }
