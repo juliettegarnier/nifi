@@ -30,6 +30,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.sql.Array;
 import java.sql.Connection;
 import java.sql.Date;
 import java.sql.DriverManager;
@@ -44,7 +45,9 @@ import java.time.Month;
 import java.util.HashMap;
 import java.util.Map;
 
+import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
 
 @SuppressWarnings("resource")
 public class PutDatabaseRecordIT {
@@ -235,6 +238,103 @@ public class PutDatabaseRecordIT {
         assertEquals(INSTANT_MICROS_PRECISION, lastTransactionTime.toInstant());
     }
 
+    @Test
+    public void testWithIntegerArray() throws SQLException {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": [1, 2, 3]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        assertArrayEquals(new Integer[] {1, 2, 3}, (Integer[]) results.get("scores"));
+    }
+
+    @Test
+    public void testWithTextArray() throws SQLException {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "tags": ["first", "second"]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        assertArrayEquals(new String[] {"first", "second"}, (String[]) results.get("tags"));
+    }
+
+    @Test
+    public void testWithArrayContainingNull() throws SQLException {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": [1, null, 3]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        assertArrayEquals(new Integer[] {1, null, 3}, (Integer[]) results.get("scores"));
+    }
+
+    @Test
+    public void testWithEmptyArray() throws SQLException {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": []
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        assertArrayEquals(new Integer[] {}, (Integer[]) results.get("scores"));
+    }
+
+    @Test
+    public void testWithNullArray() throws SQLException {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": null
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        assertNull(results.get("scores"));
+    }
+
+    @Test
+    public void testUpsertWithIntegerArray() throws SQLException {
+        runner.setProperty(PutDatabaseRecord.STATEMENT_TYPE, "UPSERT");
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": [1, 2, 3]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        assertArrayEquals(new Integer[] {1, 2, 3}, (Integer[]) results.get("scores"));
+    }
+
     private static void truncateTable() throws SQLException {
         try (final Connection connection = DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword())) {
             final String sqlQuery = "TRUNCATE TABLE person";
@@ -259,7 +359,7 @@ public class PutDatabaseRecordIT {
                     for (int i = 1; i <= columnCount; i++) {
                         final String columnName = metaData.getColumnName(i);
                         final Object columnValue = resultSet.getObject(i);
-                        resultsMap.put(columnName, columnValue);
+                        resultsMap.put(columnName, columnValue instanceof final Array sqlArray ? sqlArray.getArray() : columnValue);
                     }
                 }
             }

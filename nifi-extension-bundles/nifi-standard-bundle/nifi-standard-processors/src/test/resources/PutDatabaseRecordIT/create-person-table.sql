@@ -3,5 +3,7 @@ CREATE TABLE person (
     age INT,
     favorite_color VARCHAR(255),
     dob DATE,
-    lastTransactionTime TIMESTAMP WITH TIME ZONE
+    lastTransactionTime TIMESTAMP WITH TIME ZONE,
+    scores INT[],
+    tags TEXT[]
 );
