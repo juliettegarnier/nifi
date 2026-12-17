@@ -42,6 +42,10 @@ public class PostgreSQLDatabaseAdapter extends GenericDatabaseAdapter {
 
     private static final String ARRAY_TYPE_PREFIX = "_";
 
+    private static final String QUOTE = "\"";
+
+    private static final String QUALIFIED_NAME_SEPARATOR = "\".\"";
+
     @Override
     public String getName() {
         return "PostgreSQL";
@@ -183,11 +187,44 @@ public class PostgreSQLDatabaseAdapter extends GenericDatabaseAdapter {
         };
     }
 
+    /**
+     * Get the element type name for PostgreSQL array types, which use the element type name with an underscore prefix
+     * The PostgreSQL JDBC driver returns the type name unquoted for types on the search path, such as {@code _int4},
+     * and quoted with the schema for other types, such as {@code "schema"."_status"}. The returned element type name is
+     * quoted so that the driver resolves mixed-case names and schemas without converting them to lower case.
+     *
+     * @param columnTypeName Database-specific column type name from DatabaseMetaData TYPE_NAME
+     * @return Quoted element type name, optionally qualified with the schema, or empty when the type is not an array type
+     */
     @Override
     public Optional<String> getArrayElementTypeName(final String columnTypeName) {
-        if (columnTypeName == null || columnTypeName.length() <= ARRAY_TYPE_PREFIX.length() || !columnTypeName.startsWith(ARRAY_TYPE_PREFIX)) {
+        if (columnTypeName == null) {
             return Optional.empty();
         }
-        return Optional.of(columnTypeName.substring(ARRAY_TYPE_PREFIX.length()));
+
+        final String schemaName;
+        final String typeName;
+        if (columnTypeName.startsWith(QUOTE)) {
+            final int separatorIndex = columnTypeName.indexOf(QUALIFIED_NAME_SEPARATOR);
+            if (separatorIndex == -1 || !columnTypeName.endsWith(QUOTE)) {
+                return Optional.empty();
+            }
+            schemaName = columnTypeName.substring(QUOTE.length(), separatorIndex);
+            typeName = columnTypeName.substring(separatorIndex + QUALIFIED_NAME_SEPARATOR.length(), columnTypeName.length() - QUOTE.length());
+        } else {
+            schemaName = null;
+            typeName = columnTypeName;
+        }
+
+        if (typeName.length() <= ARRAY_TYPE_PREFIX.length() || !typeName.startsWith(ARRAY_TYPE_PREFIX)) {
+            return Optional.empty();
+        }
+
+        final String elementTypeName = quote(typeName.substring(ARRAY_TYPE_PREFIX.length()));
+        return Optional.of(schemaName == null ? elementTypeName : quote(schemaName) + "." + elementTypeName);
+    }
+
+    private static String quote(final String name) {
+        return QUOTE + name + QUOTE;
     }
 }

@@ -1,0 +1,64 @@
+/*
+ * Licensed to the Apache Software Foundation (ASF) under one or more
+ * contributor license agreements.  See the NOTICE file distributed with
+ * this work for additional information regarding copyright ownership.
+ * The ASF licenses this file to You under the Apache License, Version 2.0
+ * (the "License"); you may not use this file except in compliance with
+ * the License.  You may obtain a copy of the License at
+ *
+ *     http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package org.apache.nifi.processors.standard.db;
+
+import org.junit.jupiter.api.Test;
+
+import java.sql.ResultSet;
+import java.sql.ResultSetMetaData;
+import java.sql.SQLException;
+import java.sql.Types;
+
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+public class TestColumnDescription {
+
+    @Test
+    public void testFromReadsTypeName() throws SQLException {
+        final ResultSet resultSet = mockColumnResultSet();
+
+        final ColumnDescription columnDescription = ColumnDescription.from(resultSet);
+
+        assertEquals("scores", columnDescription.getColumnName());
+        assertEquals(Types.ARRAY, columnDescription.getDataType());
+        assertEquals("_int4", columnDescription.getTypeName());
+    }
+
+    @Test
+    public void testConstructorWithoutTypeName() {
+        final ColumnDescription columnDescription = new ColumnDescription("scores", Types.ARRAY, false, null, true);
+
+        assertNull(columnDescription.getTypeName());
+    }
+
+    private ResultSet mockColumnResultSet() throws SQLException {
+        final ResultSetMetaData metaData = mock(ResultSetMetaData.class);
+        when(metaData.getColumnCount()).thenReturn(0);
+
+        final ResultSet resultSet = mock(ResultSet.class);
+        when(resultSet.getMetaData()).thenReturn(metaData);
+        when(resultSet.getString("COLUMN_NAME")).thenReturn("scores");
+        when(resultSet.getInt("DATA_TYPE")).thenReturn(Types.ARRAY);
+        when(resultSet.getString("TYPE_NAME")).thenReturn("_int4");
+        when(resultSet.getInt("COLUMN_SIZE")).thenReturn(10);
+        when(resultSet.getString("IS_NULLABLE")).thenReturn("YES");
+        return resultSet;
+    }
+}

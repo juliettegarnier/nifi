@@ -51,6 +51,7 @@ import org.apache.nifi.processor.Relationship;
 import org.apache.nifi.processor.exception.ProcessException;
 import org.apache.nifi.processor.util.StandardValidators;
 import org.apache.nifi.processor.util.pattern.RollbackOnFailure;
+import org.apache.nifi.processors.standard.db.ArrayElementValidator;
 import org.apache.nifi.processors.standard.db.ColumnDescription;
 import org.apache.nifi.processors.standard.db.DatabaseAdapter;
 import org.apache.nifi.processors.standard.db.DatabaseAdapterDescriptor;
@@ -1055,7 +1056,14 @@ public class PutDatabaseRecord extends AbstractProcessor {
     private void setParameter(PreparedStatement ps, int index, Object value, int fieldSqlType, int sqlType, ColumnDescription column) throws IOException {
         final Optional<String> arrayElementTypeName = getArrayElementTypeName(column, sqlType);
         if (arrayElementTypeName.isPresent() && (value == null || value instanceof Object[])) {
-            setArrayParameter(ps, index, value, arrayElementTypeName.get());
+            if (value instanceof final Object[] values) {
+                try {
+                    ArrayElementValidator.validate(values, column.getColumnName());
+                } catch (final IllegalArgumentException e) {
+                    throw new IOException(e.getMessage(), e);
+                }
+            }
+            setArrayParameter(ps, index, value, column.getTypeName(), arrayElementTypeName.get());
             return;
         }
 
@@ -1160,10 +1168,11 @@ public class PutDatabaseRecord extends AbstractProcessor {
         return databaseAdapter.getArrayElementTypeName(column.getTypeName());
     }
 
-    private void setArrayParameter(final PreparedStatement ps, final int index, final Object value, final String elementTypeName) throws IOException {
+    private void setArrayParameter(final PreparedStatement ps, final int index, final Object value, final String arrayTypeName, final String elementTypeName) throws IOException {
         try {
             if (value == null) {
-                ps.setNull(index, Types.ARRAY);
+                // Set the array type name so the database can determine the parameter type in expressions such as "? is null"
+                ps.setNull(index, Types.ARRAY, arrayTypeName);
             } else {
                 final Array array = ps.getConnection().createArrayOf(elementTypeName, (Object[]) value);
                 ps.setArray(index, array);

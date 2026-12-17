@@ -59,17 +59,17 @@ public class TestPostgreSQLDatabaseAdapter {
 
     @Test
     public void testGetArrayElementTypeNameInteger() {
-        assertEquals(Optional.of("int4"), testSubject.getArrayElementTypeName("_int4"));
+        assertEquals(Optional.of("\"int4\""), testSubject.getArrayElementTypeName("_int4"));
     }
 
     @Test
     public void testGetArrayElementTypeNameText() {
-        assertEquals(Optional.of("text"), testSubject.getArrayElementTypeName("_text"));
+        assertEquals(Optional.of("\"text\""), testSubject.getArrayElementTypeName("_text"));
     }
 
     @Test
     public void testGetArrayElementTypeNameElementWithUnderscorePrefix() {
-        assertEquals(Optional.of("_custom"), testSubject.getArrayElementTypeName("__custom"));
+        assertEquals(Optional.of("\"_custom\""), testSubject.getArrayElementTypeName("__custom"));
     }
 
     @Test
@@ -85,6 +85,31 @@ public class TestPostgreSQLDatabaseAdapter {
     @Test
     public void testGetArrayElementTypeNameNull() {
         assertEquals(Optional.empty(), testSubject.getArrayElementTypeName(null));
+    }
+
+    @Test
+    public void testGetArrayElementTypeNameMixedCase() {
+        assertEquals(Optional.of("\"MixedCaseStatus\""), testSubject.getArrayElementTypeName("_MixedCaseStatus"));
+    }
+
+    @Test
+    public void testGetArrayElementTypeNameSchemaQualified() {
+        assertEquals(Optional.of("\"outside_search_path\".\"status\""), testSubject.getArrayElementTypeName("\"outside_search_path\".\"_status\""));
+    }
+
+    @Test
+    public void testGetArrayElementTypeNameSchemaQualifiedMixedCase() {
+        assertEquals(Optional.of("\"OutsideSearchPath\".\"MixedCaseStatus\""), testSubject.getArrayElementTypeName("\"OutsideSearchPath\".\"_MixedCaseStatus\""));
+    }
+
+    @Test
+    public void testGetArrayElementTypeNameSchemaQualifiedNotArray() {
+        assertEquals(Optional.empty(), testSubject.getArrayElementTypeName("\"outside_search_path\".\"status\""));
+    }
+
+    @Test
+    public void testGetArrayElementTypeNameQuotedWithoutSchema() {
+        assertEquals(Optional.empty(), testSubject.getArrayElementTypeName("\"_status\""));
     }
 
     @Test

@@ -21,6 +21,7 @@ import org.apache.nifi.dbcp.DBCPConnectionPool;
 import org.apache.nifi.dbcp.utils.DBCPProperties;
 import org.apache.nifi.json.JsonTreeReader;
 import org.apache.nifi.reporting.InitializationException;
+import org.apache.nifi.schema.access.SchemaAccessUtils;
 import org.apache.nifi.serialization.DateTimeUtils;
 import org.apache.nifi.util.TestRunner;
 import org.apache.nifi.util.TestRunners;
@@ -30,6 +31,7 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.testcontainers.postgresql.PostgreSQLContainer;
 
+import java.math.BigDecimal;
 import java.sql.Array;
 import java.sql.Connection;
 import java.sql.Date;
@@ -42,8 +44,10 @@ import java.sql.Timestamp;
 import java.time.Instant;
 import java.time.LocalDateTime;
 import java.time.Month;
+import java.util.Arrays;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.UUID;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
@@ -255,12 +259,19 @@ public class PutDatabaseRecordIT {
     }
 
     @Test
-    public void testWithTextArray() throws SQLException {
+    public void testWithArrayElementTypes() throws SQLException {
         runner.enqueue("""
             {
               "name": "John Doe",
               "age": 50,
-              "tags": ["first", "second"]
+              "tags": ["first", "second"],
+              "amounts": [1.5, -2.25, 1.0E10],
+              "ids": ["0f8fad5b-d9cb-469f-a165-70867728950e"],
+              "flags": [true, false, null],
+              "counts": [9223372036854775807, -1],
+              "dates": ["2026-01-02", "2026-12-31"],
+              "statuses": ["active", "inactive"],
+              "times": ["2024-02-06T11:51:28.351Z"]
             }
             """);
         runner.run();
@@ -268,6 +279,21 @@ public class PutDatabaseRecordIT {
 
         final Map<String, Object> results = getResults();
         assertArrayEquals(new String[] {"first", "second"}, (String[]) results.get("tags"));
+
+        final String[] amounts = Arrays.stream((BigDecimal[]) results.get("amounts"))
+                .map(amount -> amount.stripTrailingZeros().toPlainString())
+                .toArray(String[]::new);
+        assertArrayEquals(new String[] {"1.5", "-2.25", "10000000000"}, amounts);
+
+        assertArrayEquals(new UUID[] {UUID.fromString("0f8fad5b-d9cb-469f-a165-70867728950e")}, (UUID[]) results.get("ids"));
+        assertArrayEquals(new Boolean[] {true, false, null}, (Boolean[]) results.get("flags"));
+        assertArrayEquals(new Long[] {Long.MAX_VALUE, -1L}, (Long[]) results.get("counts"));
+
+        final Timestamp[] times = (Timestamp[]) results.get("times");
+        assertEquals(Instant.parse("2024-02-06T11:51:28.351Z"), times[0].toInstant());
+
+        assertEquals("2026-01-02,2026-12-31", queryValue("SELECT array_to_string(dates, ',') FROM person"));
+        assertEquals("active,inactive", queryValue("SELECT array_to_string(statuses, ',') FROM person"));
     }
 
     @Test
@@ -319,8 +345,29 @@ public class PutDatabaseRecordIT {
     }
 
     @Test
-    public void testUpsertWithIntegerArray() throws SQLException {
-        runner.setProperty(PutDatabaseRecord.STATEMENT_TYPE, "UPSERT");
+    public void testUpdateWithIntegerArray() throws SQLException {
+        executeSql("INSERT INTO person (name, age, scores) VALUES ('John Doe', 50, ARRAY[1, 2, 3])");
+        runner.setProperty(PutDatabaseRecord.STATEMENT_TYPE, "UPDATE");
+
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": [4, 5]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        assertArrayEquals(new Integer[] {4, 5}, (Integer[]) results.get("scores"));
+    }
+
+    @Test
+    public void testDeleteWithIntegerArray() throws SQLException {
+        executeSql("INSERT INTO person (name, age, scores) VALUES ('John Doe', 50, ARRAY[1, 2, 3])");
+        runner.setProperty(PutDatabaseRecord.STATEMENT_TYPE, "DELETE");
+
         runner.enqueue("""
             {
               "name": "John Doe",
@@ -331,8 +378,289 @@ public class PutDatabaseRecordIT {
         runner.run();
         runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
 
+        assertEquals(0L, queryValue("SELECT COUNT(*) FROM person"));
+    }
+
+    @Test
+    public void testDeleteWithNullArray() throws SQLException {
+        executeSql("INSERT INTO person (name, age, scores) VALUES ('John Doe', 50, NULL)");
+        runner.setProperty(PutDatabaseRecord.STATEMENT_TYPE, "DELETE");
+
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": null
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        assertEquals(0L, queryValue("SELECT COUNT(*) FROM person"));
+    }
+
+    @Test
+    public void testWithNestedIntegerArray() throws SQLException {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": [[1, 2], [3, 4]]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
         final Map<String, Object> results = getResults();
-        assertArrayEquals(new Integer[] {1, 2, 3}, (Integer[]) results.get("scores"));
+        assertArrayEquals(new Integer[][] {{1, 2}, {3, 4}}, (Integer[][]) results.get("scores"));
+    }
+
+    @Test
+    public void testWithTimestampArrayFromSchema() throws SQLException, InitializationException {
+        useSchema(createPersonSchema("times", """
+            {"type": "long", "logicalType": "timestamp-millis"}"""));
+
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "times": [%d]
+            }
+            """.formatted(MILLIS_TIMESTAMP_LONG));
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        final Timestamp[] times = (Timestamp[]) results.get("times");
+        assertEquals(Instant.ofEpochMilli(MILLIS_TIMESTAMP_LONG), times[0].toInstant());
+    }
+
+    @Test
+    public void testWithByteaArray() throws InitializationException {
+        useSchema(createPersonSchema("blobs", "\"bytes\""));
+
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "blobs": [[104, 105], [106, 107]]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_FAILURE, 1);
+    }
+
+    @Test
+    public void testWithTextArraySpecialCharacters() throws SQLException {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "tags": ["a,b", "say \\"hi\\"", "{x}", "back\\\\slash", "NULL", "", "Grüße 😀"]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        assertArrayEquals(new String[] {"a,b", "say \"hi\"", "{x}", "back\\slash", "NULL", "", "Grüße 😀"}, (String[]) results.get("tags"));
+    }
+
+    @Test
+    public void testWithMultipleRecordsWithArrays() throws SQLException {
+        runner.enqueue("""
+            [
+              {"name": "Alice", "age": 30, "scores": [1]},
+              {"name": "Bob", "age": 40, "scores": [2, 3]},
+              {"name": "Carol", "age": 50, "scores": []}
+            ]
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        assertArrayEquals(new Integer[] {1}, (Integer[]) queryValue("SELECT scores FROM person WHERE name = 'Alice'"));
+        assertArrayEquals(new Integer[] {2, 3}, (Integer[]) queryValue("SELECT scores FROM person WHERE name = 'Bob'"));
+        assertArrayEquals(new Integer[] {}, (Integer[]) queryValue("SELECT scores FROM person WHERE name = 'Carol'"));
+    }
+
+    @Test
+    public void testUpsertWithIntegerArray() throws SQLException {
+        executeSql("INSERT INTO person (name, age, scores) VALUES ('John Doe', 50, ARRAY[1, 2, 3])");
+        runner.setProperty(PutDatabaseRecord.STATEMENT_TYPE, "UPSERT");
+
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": [4, 5]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        assertArrayEquals(new Integer[] {4, 5}, (Integer[]) results.get("scores"));
+    }
+
+    @Test
+    public void testWithInvalidArrayElement() {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": ["abc"]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_FAILURE, 1);
+    }
+
+    @Test
+    public void testWithArrayOfRecords() {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "tags": [{"key": "value"}]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_FAILURE, 1);
+    }
+
+    private static Connection getConnection() throws SQLException {
+        return DriverManager.getConnection(postgres.getJdbcUrl(), postgres.getUsername(), postgres.getPassword());
+    }
+
+    private static void executeSql(final String sql) throws SQLException {
+        try (final Connection connection = getConnection();
+             final PreparedStatement preparedStatement = connection.prepareStatement(sql)) {
+            preparedStatement.execute();
+        }
+    }
+
+    private static Object queryValue(final String sql) throws SQLException {
+        try (final Connection connection = getConnection();
+             final PreparedStatement preparedStatement = connection.prepareStatement(sql);
+             final ResultSet resultSet = preparedStatement.executeQuery()) {
+            if (!resultSet.next()) {
+                return null;
+            }
+            final Object value = resultSet.getObject(1);
+            return value instanceof final Array sqlArray ? sqlArray.getArray() : value;
+        }
+    }
+
+    private void useSchema(final String avroSchema) throws InitializationException {
+        final JsonTreeReader schemaReader = new JsonTreeReader();
+        runner.addControllerService("json-schema-reader", schemaReader);
+        runner.setProperty(schemaReader, SchemaAccessUtils.SCHEMA_ACCESS_STRATEGY, SchemaAccessUtils.SCHEMA_TEXT_PROPERTY);
+        runner.setProperty(schemaReader, SchemaAccessUtils.SCHEMA_TEXT, avroSchema);
+        runner.enableControllerService(schemaReader);
+        runner.setProperty(PutDatabaseRecord.RECORD_READER_FACTORY, "json-schema-reader");
+    }
+
+    private static String createPersonSchema(final String arrayFieldName, final String itemType) {
+        return """
+            {
+              "type": "record",
+              "name": "person",
+              "fields": [
+                {"name": "name", "type": "string"},
+                {"name": "age", "type": "int"},
+                {"name": "%s", "type": {"type": "array", "items": %s}}
+              ]
+            }
+            """.formatted(arrayFieldName, itemType);
+    }
+
+    @Test
+    public void testWithDoubleArraySpecialValues() throws SQLException, InitializationException {
+        useSchema(createPersonSchema("measurements", "\"double\""));
+
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "measurements": ["NaN", "Infinity", "-Infinity", 1.5]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        final Map<String, Object> results = getResults();
+        assertArrayEquals(new Double[] {Double.NaN, Double.POSITIVE_INFINITY, Double.NEGATIVE_INFINITY, 1.5}, (Double[]) results.get("measurements"));
+    }
+
+    @Test
+    public void testWithTimeArray() throws InitializationException {
+        useSchema(createPersonSchema("clock_times", """
+            {"type": "int", "logicalType": "time-millis"}"""));
+
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "clock_times": [36930123]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_FAILURE, 1);
+    }
+
+    @Test
+    public void testWithUuidFieldIntoIntegerArray() throws InitializationException {
+        useSchema("""
+            {
+              "type": "record",
+              "name": "person",
+              "fields": [
+                {"name": "name", "type": "string"},
+                {"name": "age", "type": "int"},
+                {"name": "scores", "type": {"type": "string", "logicalType": "uuid"}}
+              ]
+            }
+            """);
+
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "scores": "0f8fad5b-d9cb-469f-a165-70867728950e"
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_FAILURE, 1);
+    }
+
+    @Test
+    public void testWithMixedCaseEnumArray() throws SQLException {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "mixed_case_statuses": ["open", "closed"]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        assertEquals("open,closed", queryValue("SELECT array_to_string(mixed_case_statuses, ',') FROM person"));
+    }
+
+    @Test
+    public void testWithEnumArrayOutsideSearchPath() throws SQLException {
+        runner.enqueue("""
+            {
+              "name": "John Doe",
+              "age": 50,
+              "outside_search_path_statuses": ["enabled", "disabled"]
+            }
+            """);
+        runner.run();
+        runner.assertAllFlowFilesTransferred(PutDatabaseRecord.REL_SUCCESS, 1);
+
+        assertEquals("enabled,disabled", queryValue("SELECT array_to_string(outside_search_path_statuses, ',') FROM person"));
     }
 
     private static void truncateTable() throws SQLException {
