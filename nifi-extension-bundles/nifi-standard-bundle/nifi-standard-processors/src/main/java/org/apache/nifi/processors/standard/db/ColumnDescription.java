@@ -25,13 +25,19 @@ import java.util.List;
 public class ColumnDescription {
     private final String columnName;
     private final int dataType;
+    private final String typeName;
     private final boolean required;
     private final Integer columnSize;
     private final boolean nullable;
 
     public ColumnDescription(final String columnName, final int dataType, final boolean required, final Integer columnSize, final boolean nullable) {
+        this(columnName, dataType, null, required, columnSize, nullable);
+    }
+
+    public ColumnDescription(final String columnName, final int dataType, final String typeName, final boolean required, final Integer columnSize, final boolean nullable) {
         this.columnName = columnName;
         this.dataType = dataType;
+        this.typeName = typeName;
         this.required = required;
         this.columnSize = columnSize;
         this.nullable = nullable;
@@ -39,6 +45,10 @@ public class ColumnDescription {
 
     public int getDataType() {
         return dataType;
+    }
+
+    public String getTypeName() {
+        return typeName;
     }
 
     public String getColumnName() {
@@ -68,6 +78,7 @@ public class ColumnDescription {
         final String defaultValue = resultSet.getString("COLUMN_DEF");
         final String columnName = resultSet.getString("COLUMN_NAME");
         final int dataType = resultSet.getInt("DATA_TYPE");
+        final String typeName = resultSet.getString("TYPE_NAME");
         final int colSize = resultSet.getInt("COLUMN_SIZE");
 
         final String nullableValue = resultSet.getString("IS_NULLABLE");
@@ -81,7 +92,7 @@ public class ColumnDescription {
         final boolean isAutoIncrement = "YES".equalsIgnoreCase(autoIncrementValue);
         final boolean required = !isNullable && !isAutoIncrement && defaultValue == null;
 
-        return new ColumnDescription(columnName, dataType, required, colSize == 0 ? null : colSize, isNullable);
+        return new ColumnDescription(columnName, dataType, typeName, required, colSize == 0 ? null : colSize, isNullable);
     }
 
     public static String normalizeColumnName(final String colName, final boolean translateColumnNames) {
@@ -90,6 +101,6 @@ public class ColumnDescription {
 
     @Override
     public String toString() {
-        return "Column[name=" + columnName + ", dataType=" + dataType + ", required=" + required + ", columnSize=" + columnSize + "]";
+        return "Column[name=" + columnName + ", dataType=" + dataType + ", typeName=" + typeName + ", required=" + required + ", columnSize=" + columnSize + "]";
     }
 }

@@ -51,6 +51,7 @@ import org.apache.nifi.processor.Relationship;
 import org.apache.nifi.processor.exception.ProcessException;
 import org.apache.nifi.processor.util.StandardValidators;
 import org.apache.nifi.processor.util.pattern.RollbackOnFailure;
+import org.apache.nifi.processors.standard.db.ArrayElementValidator;
 import org.apache.nifi.processors.standard.db.ColumnDescription;
 import org.apache.nifi.processors.standard.db.DatabaseAdapterDescriptor;
 import org.apache.nifi.processors.standard.db.NameNormalizer;
@@ -76,6 +77,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.sql.Array;
 import java.sql.BatchUpdateException;
 import java.sql.Clob;
 import java.sql.Connection;
@@ -1009,18 +1011,18 @@ public class PutDatabaseRecord extends AbstractProcessor {
 
                         // If DELETE type, insert the object twice if the column is nullable because of the null check (see generateDelete for details)
                         if (DELETE_TYPE.equalsIgnoreCase(statementType)) {
-                            setParameter(ps, ++deleteIndex, currentValue, fieldSqlType, sqlType);
+                            setParameter(ps, ++deleteIndex, currentValue, fieldSqlType, sqlType, column);
                             if (column != null && column.isNullable()) {
-                                setParameter(ps, ++deleteIndex, currentValue, fieldSqlType, sqlType);
+                                setParameter(ps, ++deleteIndex, currentValue, fieldSqlType, sqlType, column);
                             }
                         } else if (UPSERT_TYPE.equalsIgnoreCase(statementType)) {
                             // Calculate the number of times to set the parameter based on parameters divided by number of field indexes
                             final int timesToAddObjects =  preparedSqlAndColumns.parameterCount / fieldIndexes.size();
                             for (int j = 0; j < timesToAddObjects; j++) {
-                                setParameter(ps, i + (fieldIndexes.size() * j) + 1, currentValue, fieldSqlType, sqlType);
+                                setParameter(ps, i + (fieldIndexes.size() * j) + 1, currentValue, fieldSqlType, sqlType, column);
                             }
                         } else {
-                            setParameter(ps, i + 1, currentValue, fieldSqlType, sqlType);
+                            setParameter(ps, i + 1, currentValue, fieldSqlType, sqlType, column);
                         }
                     }
 
@@ -1048,7 +1050,20 @@ public class PutDatabaseRecord extends AbstractProcessor {
         }
     }
 
-    private void setParameter(PreparedStatement ps, int index, Object value, int fieldSqlType, int sqlType) throws IOException {
+    private void setParameter(PreparedStatement ps, int index, Object value, int fieldSqlType, int sqlType, ColumnDescription column) throws IOException {
+        final Optional<String> arrayElementTypeName = getArrayElementTypeName(column, sqlType);
+        if (arrayElementTypeName.isPresent() && (value == null || value instanceof Object[])) {
+            if (value instanceof final Object[] values) {
+                try {
+                    ArrayElementValidator.validate(values, column.getColumnName());
+                } catch (final IllegalArgumentException e) {
+                    throw new IOException(e.getMessage(), e);
+                }
+            }
+            setArrayParameter(ps, index, value, column.getTypeName(), arrayElementTypeName.get());
+            return;
+        }
+
         if (sqlType == Types.BLOB) {
             // Convert Byte[] or String (anything that has been converted to byte[]) into BLOB
             if (fieldSqlType == Types.ARRAY || fieldSqlType == Types.VARCHAR) {
@@ -1140,6 +1155,27 @@ public class PutDatabaseRecord extends AbstractProcessor {
             } catch (SQLException e) {
                 throw new IOException("Unable to setObject() with value " + value + " at index " + index + " of type " + sqlType, e);
             }
+        }
+    }
+
+    private Optional<String> getArrayElementTypeName(final ColumnDescription column, final int sqlType) {
+        if (sqlType != Types.ARRAY || column == null) {
+            return Optional.empty();
+        }
+        return databaseDialectService.getArrayElementTypeName(column.getTypeName());
+    }
+
+    private void setArrayParameter(final PreparedStatement ps, final int index, final Object value, final String arrayTypeName, final String elementTypeName) throws IOException {
+        try {
+            if (value == null) {
+                // Set the array type name so the database can determine the parameter type in expressions such as "? is null"
+                ps.setNull(index, Types.ARRAY, arrayTypeName);
+            } else {
+                final Array array = ps.getConnection().createArrayOf(elementTypeName, (Object[]) value);
+                ps.setArray(index, array);
+            }
+        } catch (final SQLException e) {
+            throw new IOException("Unable to set array parameter at index " + index + " with element type " + elementTypeName, e);
         }
     }
 

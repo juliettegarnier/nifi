@@ -112,6 +112,11 @@ class DatabaseAdapterDatabaseDialectService extends AbstractControllerService im
         return supportedStatementTypes;
     }
 
+    @Override
+    public Optional<String> getArrayElementTypeName(final String columnTypeName) {
+        return databaseAdapter.getArrayElementTypeName(columnTypeName);
+    }
+
     private String getSelectStatement(final StatementRequest statementRequest) {
         if (statementRequest instanceof final QueryStatementRequest queryStatementRequest) {
             final TableDefinition tableDefinition = statementRequest.tableDefinition();
