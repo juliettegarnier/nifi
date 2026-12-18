@@ -18,6 +18,7 @@ package org.apache.nifi.database.dialect.service.api;
 
 import org.apache.nifi.controller.ControllerService;
 
+import java.util.Optional;
 import java.util.Set;
 
 /**
@@ -38,4 +39,14 @@ public interface DatabaseDialectService extends ControllerService {
      * @return Set of supported SQL Statement Types
      */
     Set<StatementType> getSupportedStatementTypes();
+
+    /**
+     * Get the element type name for an array column, as required by {@link java.sql.Connection#createArrayOf(String, Object[])}
+     *
+     * @param columnTypeName Database-specific column type name from DatabaseMetaData TYPE_NAME
+     * @return Element type name or empty when array creation is not supported
+     */
+    default Optional<String> getArrayElementTypeName(final String columnTypeName) {
+        return Optional.empty();
+    }
 }

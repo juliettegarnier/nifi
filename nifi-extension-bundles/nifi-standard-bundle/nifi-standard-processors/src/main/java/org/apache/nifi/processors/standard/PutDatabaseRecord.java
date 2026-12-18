@@ -53,7 +53,6 @@ import org.apache.nifi.processor.util.StandardValidators;
 import org.apache.nifi.processor.util.pattern.RollbackOnFailure;
 import org.apache.nifi.processors.standard.db.ArrayElementValidator;
 import org.apache.nifi.processors.standard.db.ColumnDescription;
-import org.apache.nifi.processors.standard.db.DatabaseAdapter;
 import org.apache.nifi.processors.standard.db.DatabaseAdapterDescriptor;
 import org.apache.nifi.processors.standard.db.NameNormalizer;
 import org.apache.nifi.processors.standard.db.NameNormalizerFactory;
@@ -482,7 +481,6 @@ public class PutDatabaseRecord extends AbstractProcessor {
     private Cache<SchemaKey, TableSchema> schemaCache;
 
     private volatile DatabaseDialectService databaseDialectService;
-    private volatile DatabaseAdapter databaseAdapter;
     private volatile Function<Record, String> recordPathOperationType;
     private volatile RecordPath dataRecordPath;
 
@@ -565,7 +563,6 @@ public class PutDatabaseRecord extends AbstractProcessor {
     public void onScheduled(final ProcessContext context) {
         final String databaseType = context.getProperty(DB_TYPE).getValue();
         databaseDialectService = DatabaseAdapterDescriptor.getDatabaseDialectService(context, DATABASE_DIALECT_SERVICE, databaseType);
-        databaseAdapter = DatabaseAdapterDescriptor.getDatabaseAdapter(databaseType);
 
         final int tableSchemaCacheSize = context.getProperty(TABLE_SCHEMA_CACHE_SIZE).asInteger();
         schemaCache = Caffeine.newBuilder()
@@ -1165,7 +1162,7 @@ public class PutDatabaseRecord extends AbstractProcessor {
         if (sqlType != Types.ARRAY || column == null) {
             return Optional.empty();
         }
-        return databaseAdapter.getArrayElementTypeName(column.getTypeName());
+        return databaseDialectService.getArrayElementTypeName(column.getTypeName());
     }
 
     private void setArrayParameter(final PreparedStatement ps, final int index, final Object value, final String arrayTypeName, final String elementTypeName) throws IOException {
